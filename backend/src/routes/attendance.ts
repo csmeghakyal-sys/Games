@@ -1,0 +1,191 @@
+import { Router, Request, Response } from 'express';
+import { v4 as uuid } from 'uuid';
+import { db } from '../database.js';
+import { authMiddleware, adminOnly } from '../middleware/auth.js';
+import { Attendance } from '../types.js';
+
+const router = Router();
+const WORK_START_HOUR = 9;
+const LATE_THRESHOLD_MINUTES = 15;
+
+function getAttendanceStatus(checkIn: Date): 'present' | 'late' {
+  const workStart = new Date(checkIn);
+  workStart.setHours(WORK_START_HOUR, LATE_THRESHOLD_MINUTES, 0, 0);
+  return checkIn > workStart ? 'late' : 'present';
+}
+
+router.post('/check-in', authMiddleware, (req: Request, res: Response) => {
+  const userId = req.user!.userId;
+  const today = new Date().toISOString().split('T')[0];
+
+  const existing = db.prepare(`
+    SELECT * FROM attendance WHERE user_id = ? AND date(check_in) = ? AND check_out IS NULL
+  `).get(userId, today) as Attendance | undefined;
+
+  if (existing) {
+    return res.status(400).json({ error: 'Already checked in today', attendance: existing });
+  }
+
+  const onLeave = db.prepare(`
+    SELECT id FROM leave_requests
+    WHERE user_id = ? AND status = 'approved'
+    AND date(?) BETWEEN date(start_date) AND date(end_date)
+  `).get(userId, today);
+
+  if (onLeave) {
+    return res.status(400).json({ error: 'You are on approved leave today' });
+  }
+
+  const now = new Date();
+  const id = uuid();
+  const status = getAttendanceStatus(now);
+  const method = req.body.method || 'face';
+
+  db.prepare(`
+    INSERT INTO attendance (id, user_id, check_in, status, check_in_method)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(id, userId, now.toISOString(), status, method);
+
+  const attendance = db.prepare('SELECT * FROM attendance WHERE id = ?').get(id);
+  res.status(201).json(attendance);
+});
+
+router.post('/check-out', authMiddleware, (req: Request, res: Response) => {
+  const userId = req.user!.userId;
+  const today = new Date().toISOString().split('T')[0];
+
+  const record = db.prepare(`
+    SELECT * FROM attendance WHERE user_id = ? AND date(check_in) = ? AND check_out IS NULL
+  `).get(userId, today) as Attendance | undefined;
+
+  if (!record) {
+    return res.status(400).json({ error: 'No active check-in found for today' });
+  }
+
+  const now = new Date();
+  db.prepare('UPDATE attendance SET check_out = ? WHERE id = ?').run(now.toISOString(), record.id);
+
+  const attendance = db.prepare('SELECT * FROM attendance WHERE id = ?').get(record.id);
+  res.json(attendance);
+});
+
+router.post('/face-check-in', authMiddleware, (req: Request, res: Response) => {
+  const { userId, method } = req.body;
+  if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+  const today = new Date().toISOString().split('T')[0];
+  const existing = db.prepare(`
+    SELECT * FROM attendance WHERE user_id = ? AND date(check_in) = ? AND check_out IS NULL
+  `).get(userId, today) as Attendance | undefined;
+
+  if (existing) {
+    return res.status(400).json({ error: 'Already checked in today', attendance: existing });
+  }
+
+  const onLeave = db.prepare(`
+    SELECT id FROM leave_requests
+    WHERE user_id = ? AND status = 'approved'
+    AND date(?) BETWEEN date(start_date) AND date(end_date)
+  `).get(userId, today);
+
+  if (onLeave) {
+    return res.status(400).json({ error: 'Employee is on approved leave today' });
+  }
+
+  const now = new Date();
+  const id = uuid();
+  const status = getAttendanceStatus(now);
+
+  db.prepare(`
+    INSERT INTO attendance (id, user_id, check_in, status, check_in_method)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(id, userId, now.toISOString(), status, method || 'face');
+
+  const user = db.prepare('SELECT id, name, employee_id FROM users WHERE id = ?').get(userId);
+  const attendance = db.prepare('SELECT * FROM attendance WHERE id = ?').get(id);
+  res.status(201).json({ attendance, user });
+});
+
+router.get('/today', authMiddleware, (req: Request, res: Response) => {
+  const today = new Date().toISOString().split('T')[0];
+  const userId = req.user!.role === 'admin' ? req.query.userId : req.user!.userId;
+
+  if (req.user!.role === 'admin' && !userId) {
+    const records = db.prepare(`
+      SELECT a.*, u.name, u.employee_id, u.department
+      FROM attendance a JOIN users u ON a.user_id = u.id
+      WHERE date(a.check_in) = ?
+      ORDER BY a.check_in DESC
+    `).all(today);
+    return res.json(records);
+  }
+
+  const record = db.prepare(`
+    SELECT * FROM attendance WHERE user_id = ? AND date(check_in) = ?
+    ORDER BY check_in DESC LIMIT 1
+  `).get(userId || req.user!.userId, today);
+  res.json(record || null);
+});
+
+router.get('/history', authMiddleware, (req: Request, res: Response) => {
+  const { startDate, endDate, userId } = req.query;
+  const targetUserId = req.user!.role === 'admin' && userId ? userId : req.user!.userId;
+
+  let query = `
+    SELECT a.*, u.name, u.employee_id, u.department
+    FROM attendance a JOIN users u ON a.user_id = u.id
+    WHERE a.user_id = ?
+  `;
+  const params: string[] = [targetUserId as string];
+
+  if (startDate) {
+    query += ' AND date(a.check_in) >= ?';
+    params.push(startDate as string);
+  }
+  if (endDate) {
+    query += ' AND date(a.check_in) <= ?';
+    params.push(endDate as string);
+  }
+  query += ' ORDER BY a.check_in DESC LIMIT 100';
+
+  const records = db.prepare(query).all(...params);
+  res.json(records);
+});
+
+router.get('/stats', authMiddleware, adminOnly, (_req: Request, res: Response) => {
+  const today = new Date().toISOString().split('T')[0];
+  const totalEmployees = db.prepare('SELECT COUNT(*) as count FROM users WHERE role = ? AND is_active = 1').get('employee') as { count: number };
+  const presentToday = db.prepare(`
+    SELECT COUNT(DISTINCT user_id) as count FROM attendance WHERE date(check_in) = ?
+  `).get(today) as { count: number };
+  const lateToday = db.prepare(`
+    SELECT COUNT(*) as count FROM attendance WHERE date(check_in) = ? AND status = 'late'
+  `).get(today) as { count: number };
+  const onLeaveToday = db.prepare(`
+    SELECT COUNT(DISTINCT user_id) as count FROM leave_requests
+    WHERE status = 'approved' AND date(?) BETWEEN date(start_date) AND date(end_date)
+  `).get(today) as { count: number };
+  const pendingLeaves = db.prepare(`
+    SELECT COUNT(*) as count FROM leave_requests WHERE status = 'pending'
+  `).get() as { count: number };
+
+  const weeklyData = db.prepare(`
+    SELECT date(check_in) as date, COUNT(DISTINCT user_id) as count
+    FROM attendance
+    WHERE date(check_in) >= date('now', '-6 days')
+    GROUP BY date(check_in)
+    ORDER BY date
+  `).all();
+
+  res.json({
+    totalEmployees: totalEmployees.count,
+    presentToday: presentToday.count,
+    lateToday: lateToday.count,
+    onLeaveToday: onLeaveToday.count,
+    absentToday: totalEmployees.count - presentToday.count - onLeaveToday.count,
+    pendingLeaves: pendingLeaves.count,
+    weeklyAttendance: weeklyData,
+  });
+});
+
+export default router;

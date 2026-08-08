@@ -1,0 +1,16 @@
+{
+  "name": "attendpro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "setup": "npm run install:all && npm run download-models && cd backend && npm run seed",
+    "download-models": "node scripts/download-models.js",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "cd frontend && npm run build && cd ../backend && npm run build",
+    "start": "cd backend && npm run seed && npm start",
+    "seed": "cd backend && npm run seed"
+  }
+}
