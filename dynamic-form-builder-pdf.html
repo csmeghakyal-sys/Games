@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dynamic Form Builder → Fillable PDF</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <style>
+  /* Custom tweaks beyond Tailwind */
+  :root {
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --surface: #f8fafc;
+    --border: #e2e8f0;
+  }
+
+  body {
+    background: linear-gradient(135deg, #f0f4ff 0%, #f8fafc 50%, #eef2ff 100%);
+    min-height: 100vh;
+  }
+
+  .field-card {
+    transition: box-shadow 0.15s ease, transform 0.15s ease;
+  }
+
+  .field-card:hover {
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+  }
+
+  .field-card.dragging {
+    opacity: 0.5;
+    transform: scale(0.98);
+  }
+
+  .field-card.drag-over {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+  }
+
+  .palette-item {
+    cursor: grab;
+    transition: background 0.15s ease, transform 0.1s ease;
+  }
+
+  .palette-item:active {
+    cursor: grabbing;
+    transform: scale(0.97);
+  }
+
+  .preview-pane input,
+  .preview-pane textarea,
+  .preview-pane select {
+    font-size: 0.875rem;
+  }
+
+  #toast {
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+
+  #toast.hidden {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+
+  .spinner {
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
+    border-radius: 50%;
+    width: 18px;
+    height: 18px;
+    animation: spin 0.7s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- Header -->
+  <header class="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-200">
+          <i class="fa-solid fa-file-pdf text-lg"></i>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">Dynamic Form Builder</h1>
+          <p class="text-xs sm:text-sm text-slate-500">Build forms &amp; export fillable PDFs with AcroForms</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-slate-500">
+        <i class="fa-solid fa-circle-info"></i>
+        <span class="hidden sm:inline">Powered by pdf-lib</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      <!-- LEFT: Form Builder -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/60">
+          <h2 class="font-semibold text-slate-900 flex items-center gap-2">
+            <i class="fa-solid fa-hammer text-blue-600"></i> Form Builder
+          </h2>
+          <p class="text-sm text-slate-500 mt-1">Drag field types or click to add. Edit labels, placeholders, and options.</p>
+        </div>
+
+        <!-- Form title + page size -->
+        <div class="px-5 py-4 border-b border-slate-100 space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1" for="formTitle">Form Title (shown on PDF)</label>
+            <input id="formTitle" type="text" value="My Custom Form"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1" for="pageSize">PDF Page Size</label>
+            <select id="pageSize"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="a4">A4 (595 × 841 pt)</option>
+              <option value="letter">Letter (612 × 792 pt)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Field palette -->
+        <div class="px-5 py-4 border-b border-slate-100">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Add Fields</p>
+          <div id="fieldPalette" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Builder field list -->
+        <div class="px-5 py-4">
+          <div class="flex items-center justify-between mb-3">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Form Fields</p>
+            <span id="fieldCount" class="text-xs text-slate-400">0 fields</span>
+          </div>
+          <div id="builderDropZone"
+            class="min-h-[200px] rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 p-3 space-y-3 transition-colors">
+            <p id="emptyState" class="text-center text-sm text-slate-400 py-8">
+              <i class="fa-solid fa-arrow-down mb-2 block text-lg"></i>
+              Drag fields here or click a field type above
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Live Preview / Actions -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/60">
+          <h2 class="font-semibold text-slate-900 flex items-center gap-2">
+            <i class="fa-solid fa-eye text-emerald-600"></i> Live Preview / Actions
+          </h2>
+          <p class="text-sm text-slate-500 mt-1">Preview how end-users will see the form before exporting.</p>
+        </div>
+
+        <div class="preview-pane flex-1 px-5 py-4 overflow-y-auto max-h-[calc(100vh-280px)]">
+          <div id="livePreview" class="space-y-4">
+            <p class="text-sm text-slate-400 text-center py-12">Add fields in the builder to see a live preview.</p>
+          </div>
+        </div>
+
+        <div class="px-5 py-4 border-t border-slate-100 bg-slate-50/40 space-y-3">
+          <button id="exportBtn"
+            class="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 shadow-lg shadow-blue-200/50 transition disabled:opacity-60 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-download"></i>
+            <span id="exportBtnText">Export to Fillable PDF</span>
+            <div id="exportSpinner" class="spinner hidden"></div>
+          </button>
+          <p class="text-xs text-slate-500 text-center">
+            Attachment buttons require Adobe Acrobat or compatible readers with JavaScript support.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Toast notification -->
+  <div id="toast" class="hidden fixed bottom-6 right-6 z-50 max-w-sm rounded-xl shadow-2xl px-4 py-3 flex items-start gap-3 text-white"
+    role="status" aria-live="polite">
+    <i id="toastIcon" class="fa-solid fa-check-circle mt-0.5"></i>
+    <div>
+      <p id="toastTitle" class="font-semibold text-sm">Success</p>
+      <p id="toastMessage" class="text-xs opacity-90 mt-0.5"></p>
+    </div>
+  </div>
+
+  <script>
+  /**
+   * Dynamic Form Builder → Fillable PDF Converter
+   * Uses pdf-lib AcroForms API with a vertical layout engine and pagination.
+   */
+
+  // ─── Field type definitions ───────────────────────────────────────────────
+  const FIELD_TYPES = [
+    { type: 'text', label: 'Text Input', icon: 'fa-input-text' },
+    { type: 'textarea', label: 'Text Area', icon: 'fa-align-left' },
+    { type: 'select', label: 'Dropdown', icon: 'fa-list' },
+    { type: 'checkbox', label: 'Checkbox', icon: 'fa-square-check' },
+    { type: 'checkbox-group', label: 'Checkbox Group', icon: 'fa-list-check' },
+    { type: 'radio', label: 'Radio Group', icon: 'fa-circle-dot' },
+    { type: 'date', label: 'Date Picker', icon: 'fa-calendar' },
+    { type: 'attachment', label: 'Doc Attachment', icon: 'fa-paperclip' },
+  ];
+
+  // ─── PDF layout constants (points, 72 pt = 1 inch) ───────────────────────
+  const PAGE_FORMATS = {
+    a4: { width: 595.28, height: 841.89 },
+    letter: { width: 612, height: 792 },
+  };
+
+  const LAYOUT = {
+    marginTop: 56,
+    marginBottom: 48,
+    marginLeft: 50,
+    marginRight: 50,
+    titleHeight: 28,
+    titleGap: 16,
+    labelHeight: 12,
+    labelGap: 4,
+    fieldGap: 14,
+    lineHeight: 22,
+    textareaHeight: 66,
+    checkboxSize: 12,
+    checkboxRowHeight: 18,
+    buttonHeight: 26,
+    fontSize: 10,
+    titleFontSize: 14,
+  };
+
+  // ─── State ────────────────────────────────────────────────────────────────
+  let fields = [];
+  let dragFieldId = null;
+  let toastTimeout = null;
+
+  // ─── DOM refs ───────────────────────────────────────────────────────────────
+  const fieldPalette = document.getElementById('fieldPalette');
+  const builderDropZone = document.getElementById('builderDropZone');
+  const emptyState = document.getElementById('emptyState');
+  const fieldCount = document.getElementById('fieldCount');
+  const livePreview = document.getElementById('livePreview');
+  const exportBtn = document.getElementById('exportBtn');
+  const exportBtnText = document.getElementById('exportBtnText');
+  const exportSpinner = document.getElementById('exportSpinner');
+  const formTitleInput = document.getElementById('formTitle');
+  const pageSizeSelect = document.getElementById('pageSize');
+
+  // ─── Utilities ──────────────────────────────────────────────────────────────
+  function uid() {
+    return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function sanitizeFieldName(id) {
+    return 'field_' + id.replace(/[^a-zA-Z0-9_]/g, '_');
+  }
+
+  function defaultField(type) {
+    const id = uid();
+    const base = {
+      id,
+      type,
+      label: FIELD_TYPES.find((f) => f.type === type)?.label || 'Field',
+      placeholder: '',
+      options: [],
+    };
+
+    switch (type) {
+      case 'select':
+        base.options = ['Option 1', 'Option 2', 'Option 3'];
+        base.placeholder = 'Select an option';
+        break;
+      case 'checkbox-group':
+        base.options = ['Choice A', 'Choice B'];
+        break;
+      case 'radio':
+        base.options = ['Option 1', 'Option 2'];
+        break;
+      case 'date':
+        base.placeholder = 'YYYY-MM-DD';
+        break;
+      case 'textarea':
+        base.placeholder = 'Enter text here...';
+        break;
+      case 'text':
+        base.placeholder = 'Enter value...';
+        break;
+      case 'attachment':
+        base.label = 'Attach Document';
+        base.placeholder = 'Click to attach a file';
+        break;
+      case 'checkbox':
+        base.label = 'Checkbox option';
+        break;
+      default:
+        break;
+    }
+    return base;
+  }
+
+  function showToast(title, message, isError = false) {
+    const toast = document.getElementById('toast');
+    const toastIcon = document.getElementById('toastIcon');
+    const toastTitle = document.getElementById('toastTitle');
+    const toastMessage = document.getElementById('toastMessage');
+
+    toast.classList.remove('hidden', 'bg-emerald-600', 'bg-red-600');
+    toast.classList.add(isError ? 'bg-red-600' : 'bg-emerald-600');
+    toastIcon.className = isError
+      ? 'fa-solid fa-exclamation-circle mt-0.5'
+      : 'fa-solid fa-check-circle mt-0.5';
+    toastTitle.textContent = title;
+    toastMessage.textContent = message;
+
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => toast.classList.add('hidden'), 4000);
+  }
+
+  function setExportLoading(loading) {
+    exportBtn.disabled = loading;
+    exportSpinner.classList.toggle('hidden', !loading);
+    exportBtnText.textContent = loading ? 'Generating PDF…' : 'Export to Fillable PDF';
+  }
+
+  // ─── Palette rendering ──────────────────────────────────────────────────────
+  function renderPalette() {
+    fieldPalette.innerHTML = FIELD_TYPES.map((ft) => `
+      <button type="button"
+        class="palette-item flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700"
+        data-type="${ft.type}"
+        draggable="true"
+        title="Click or drag to add ${ft.label}">
+        <i class="fa-solid ${ft.icon} text-blue-500 w-4"></i>
+        <span class="truncate">${ft.label}</span>
+      </button>
+    `).join('');
+
+    fieldPalette.querySelectorAll('[data-type]').forEach((btn) => {
+      btn.addEventListener('click', () => addField(btn.dataset.type));
+      btn.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('field-type', btn.dataset.type);
+        e.dataTransfer.effectAllowed = 'copy';
+      });
+    });
+  }
+
+  // ─── Builder drag/drop zone ─────────────────────────────────────────────────
+  builderDropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    builderDropZone.classList.add('border-blue-300', 'bg-blue-50/30');
+  });
+
+  builderDropZone.addEventListener('dragleave', () => {
+    builderDropZone.classList.remove('border-blue-300', 'bg-blue-50/30');
+  });
+
+  builderDropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    builderDropZone.classList.remove('border-blue-300', 'bg-blue-50/30');
+
+    const type = e.dataTransfer.getData('field-type');
+    if (type) {
+      addField(type);
+      return;
+    }
+
+    const targetId = e.dataTransfer.getData('field-id');
+    if (targetId && dragFieldId) {
+      reorderField(dragFieldId, targetId);
+    }
+  });
+
+  function addField(type) {
+    fields.push(defaultField(type));
+    renderBuilder();
+    renderPreview();
+  }
+
+  function removeField(id) {
+    fields = fields.filter((f) => f.id !== id);
+    renderBuilder();
+    renderPreview();
+  }
+
+  function updateField(id, key, value) {
+    const field = fields.find((f) => f.id === id);
+    if (field) {
+      field[key] = value;
+      renderPreview();
+    }
+  }
+
+  function updateFieldOptions(id, raw) {
+    const field = fields.find((f) => f.id === id);
+    if (field) {
+      field.options = raw.split('\n').map((s) => s.trim()).filter(Boolean);
+      renderPreview();
+    }
+  }
+
+  function reorderField(fromId, toId) {
+    if (fromId === toId) return;
+    const fromIdx = fields.findIndex((f) => f.id === fromId);
+    const toIdx = fields.findIndex((f) => f.id === toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [item] = fields.splice(fromIdx, 1);
+    fields.splice(toIdx, 0, item);
+    renderBuilder();
+    renderPreview();
+  }
+
+  // ─── Builder rendering ──────────────────────────────────────────────────────
+  function renderBuilder() {
+    emptyState.style.display = fields.length ? 'none' : 'block';
+    fieldCount.textContent = `${fields.length} field${fields.length !== 1 ? 's' : ''}`;
+
+    // Remove old cards (keep empty state)
+    builderDropZone.querySelectorAll('.field-card').forEach((el) => el.remove());
+
+    fields.forEach((field) => {
+      const card = document.createElement('div');
+      card.className = 'field-card rounded-xl border border-slate-200 bg-white p-4';
+      card.dataset.id = field.id;
+      card.draggable = true;
+
+      const typeMeta = FIELD_TYPES.find((f) => f.type === field.type);
+      const needsOptions = ['select', 'checkbox-group', 'radio'].includes(field.type);
+      const hasPlaceholder = ['text', 'textarea', 'date', 'select'].includes(field.type);
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-slate-400 cursor-grab" title="Drag to reorder">
+              <i class="fa-solid fa-grip-vertical"></i>
+            </span>
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-0.5">
+              <i class="fa-solid ${typeMeta?.icon || 'fa-circle'}"></i>
+              ${typeMeta?.label || field.type}
+            </span>
+          </div>
+          <button type="button" class="delete-btn text-slate-400 hover:text-red-500 transition p-1" title="Delete field">
+            <i class="fa-solid fa-trash-can"></i>
+          </button>
+        </div>
+        <div class="space-y-2">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Label</label>
+            <input type="text" class="label-input w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              value="${escapeHtml(field.label)}" />
+          </div>
+          ${hasPlaceholder ? `
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Placeholder</label>
+            <input type="text" class="placeholder-input w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              value="${escapeHtml(field.placeholder)}" />
+          </div>` : ''}
+          ${needsOptions ? `
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Options (one per line)</label>
+            <textarea class="options-input w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none" rows="3">${escapeHtml(field.options.join('\n'))}</textarea>
+          </div>` : ''}
+        </div>
+      `;
+
+      card.addEventListener('dragstart', (e) => {
+        dragFieldId = field.id;
+        e.dataTransfer.setData('field-id', field.id);
+        e.dataTransfer.effectAllowed = 'move';
+        card.classList.add('dragging');
+      });
+      card.addEventListener('dragend', () => {
+        dragFieldId = null;
+        card.classList.remove('dragging');
+      });
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        card.classList.add('drag-over');
+      });
+      card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        card.classList.remove('drag-over');
+        const fromId = e.dataTransfer.getData('field-id');
+        if (fromId) reorderField(fromId, field.id);
+      });
+
+      card.querySelector('.delete-btn').addEventListener('click', () => removeField(field.id));
+      card.querySelector('.label-input').addEventListener('input', (e) => updateField(field.id, 'label', e.target.value));
+      const ph = card.querySelector('.placeholder-input');
+      if (ph) ph.addEventListener('input', (e) => updateField(field.id, 'placeholder', e.target.value));
+      const opt = card.querySelector('.options-input');
+      if (opt) opt.addEventListener('input', (e) => updateFieldOptions(field.id, e.target.value));
+
+      builderDropZone.appendChild(card);
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ─── Live preview rendering ─────────────────────────────────────────────────
+  function renderPreview() {
+    if (!fields.length) {
+      livePreview.innerHTML = '<p class="text-sm text-slate-400 text-center py-12">Add fields in the builder to see a live preview.</p>';
+      return;
+    }
+
+    const title = formTitleInput.value || 'Form Preview';
+    let html = `<h3 class="text-lg font-bold text-slate-900 border-b border-slate-200 pb-2 mb-4">${escapeHtml(title)}</h3>`;
+
+    fields.forEach((field) => {
+      html += `<div class="space-y-1.5">`;
+      if (field.type !== 'checkbox') {
+        html += `<label class="block text-sm font-medium text-slate-700">${escapeHtml(field.label)}</label>`;
+      }
+
+      switch (field.type) {
+        case 'text':
+          html += `<input type="text" placeholder="${escapeHtml(field.placeholder)}" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" disabled />`;
+          break;
+        case 'textarea':
+          html += `<textarea rows="3" placeholder="${escapeHtml(field.placeholder)}" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" disabled></textarea>`;
+          break;
+        case 'select':
+          html += `<select disabled class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            <option>${escapeHtml(field.placeholder || 'Select…')}</option>
+            ${field.options.map((o) => `<option>${escapeHtml(o)}</option>`).join('')}
+          </select>`;
+          break;
+        case 'checkbox':
+          html += `<label class="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" disabled class="rounded border-slate-300 text-blue-600" />
+            ${escapeHtml(field.label)}
+          </label>`;
+          break;
+        case 'checkbox-group':
+          html += field.options.map((o) => `
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" disabled class="rounded border-slate-300 text-blue-600" />
+              ${escapeHtml(o)}
+            </label>`).join('');
+          break;
+        case 'radio':
+          html += field.options.map((o) => `
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+              <input type="radio" disabled class="border-slate-300 text-blue-600" />
+              ${escapeHtml(o)}
+            </label>`).join('');
+          break;
+        case 'date':
+          html += `<input type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:outline-none" disabled />`;
+          break;
+        case 'attachment':
+          html += `<button type="button" disabled class="inline-flex items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 text-blue-700 px-4 py-2 text-sm font-medium">
+            <i class="fa-solid fa-paperclip"></i> ${escapeHtml(field.placeholder || 'Attach Document')}
+          </button>
+          <p class="text-xs text-slate-400 mt-1">In the PDF, this becomes a button that opens the file attachment dialog in Acrobat.</p>`;
+          break;
+        default:
+          break;
+      }
+      html += `</div>`;
+    });
+
+    livePreview.innerHTML = html;
+  }
+
+  formTitleInput.addEventListener('input', renderPreview);
+
+  // ─── PDF Layout Engine ────────────────────────────────────────────────────────
+  /**
+   * Vertical layout engine for PDF export.
+   * Tracks Y position from the top of the page (user-friendly)
+   * and converts to PDF bottom-left coordinate system when placing elements.
+   */
+  class PdfLayoutEngine {
+    constructor(pageWidth, pageHeight) {
+      this.pageWidth = pageWidth;
+      this.pageHeight = pageHeight;
+      this.currentY = 0; // distance from top margin baseline
+      this.pdfDoc = null;
+      this.currentPage = null;
+      this.initialized = false;
+    }
+
+    init(pdfDoc) {
+      this.pdfDoc = pdfDoc;
+      this.addPage();
+      this.initialized = true;
+    }
+
+    addPage() {
+      this.currentPage = this.pdfDoc.addPage([this.pageWidth, this.pageHeight]);
+      this.currentY = 0;
+      return this.currentPage;
+    }
+
+    contentWidth() {
+      return this.pageWidth - LAYOUT.marginLeft - LAYOUT.marginRight;
+    }
+
+    maxContentHeight() {
+      return this.pageHeight - LAYOUT.marginTop - LAYOUT.marginBottom;
+    }
+
+    /**
+     * Convert top-down layout Y (from margin top) to PDF Y (bottom-left origin).
+     * topY = distance from top margin; height = element height in points.
+     */
+    toPdfY(topY, height) {
+      return this.pageHeight - LAYOUT.marginTop - topY - height;
+    }
+
+    /**
+     * Ensure enough vertical space; add a new page if needed.
+     */
+    ensureSpace(neededHeight) {
+      if (this.currentY + neededHeight > this.maxContentHeight()) {
+        this.addPage();
+      }
+    }
+
+    advance(amount) {
+      this.currentY += amount;
+    }
+  }
+
+  // ─── PDF field drawing helpers ──────────────────────────────────────────────
+  function drawPdfLabel(layout, page, font, text) {
+    layout.ensureSpace(LAYOUT.labelHeight);
+    const y = layout.currentY;
+    page.drawText(text, {
+      x: LAYOUT.marginLeft,
+      y: layout.toPdfY(y, LAYOUT.labelHeight),
+      size: LAYOUT.fontSize,
+      font,
+      color: PDFLib.rgb(0.25, 0.25, 0.3),
+    });
+    layout.advance(LAYOUT.labelHeight + LAYOUT.labelGap);
+  }
+
+  /**
+   * Inject a JavaScript mouse-up action onto a PDFButton widget.
+   * Uses app.execMenuItem("AddFileAttachment") for Adobe Acrobat compatibility.
+   */
+  function injectAttachmentJavaScript(pdfDoc, button, script) {
+    const { PDFName, PDFHexString } = PDFLib;
+    button.acroField.getWidgets().forEach((widget) => {
+      widget.dict.set(
+        PDFName.of('AA'),
+        pdfDoc.context.obj({
+          U: {
+            Type: 'Action',
+            S: 'JavaScript',
+            JS: PDFHexString.fromText(script),
+          },
+        }),
+      );
+    });
+  }
+
+  // ─── Export to Fillable PDF ───────────────────────────────────────────────────
+  async function exportToPdf() {
+    if (!fields.length) {
+      showToast('No fields', 'Add at least one field before exporting.', true);
+      return;
+    }
+
+    setExportLoading(true);
+
+    try {
+      const { PDFDocument, StandardFonts, rgb } = PDFLib;
+      const pageFormat = PAGE_FORMATS[pageSizeSelect.value] || PAGE_FORMATS.a4;
+      const pdfDoc = await PDFDocument.create();
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const form = pdfDoc.getForm();
+
+      const layout = new PdfLayoutEngine(pageFormat.width, pageFormat.height);
+      layout.init(pdfDoc);
+
+      // Draw form title on first page
+      const title = formTitleInput.value || 'Form';
+      layout.ensureSpace(LAYOUT.titleHeight);
+      layout.currentPage.drawText(title, {
+        x: LAYOUT.marginLeft,
+        y: layout.toPdfY(0, LAYOUT.titleHeight),
+        size: LAYOUT.titleFontSize,
+        font: fontBold,
+        color: rgb(0.1, 0.1, 0.15),
+      });
+      layout.advance(LAYOUT.titleHeight + LAYOUT.titleGap);
+
+      // Iterate fields and map to AcroForm equivalents
+      for (const field of fields) {
+        const fieldName = sanitizeFieldName(field.id);
+        const width = layout.contentWidth();
+
+        switch (field.type) {
+          case 'text':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            layout.ensureSpace(LAYOUT.lineHeight);
+            const textField = form.createTextField(fieldName);
+            if (field.placeholder) textField.setText('');
+            textField.addToPage(layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.lineHeight),
+              width,
+              height: LAYOUT.lineHeight,
+              borderWidth: 1,
+            });
+            layout.advance(LAYOUT.lineHeight + LAYOUT.fieldGap);
+            break;
+
+          case 'textarea':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            layout.ensureSpace(LAYOUT.textareaHeight);
+            const taField = form.createTextField(fieldName);
+            taField.enableMultiline();
+            taField.addToPage(layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.textareaHeight),
+              width,
+              height: LAYOUT.textareaHeight,
+              borderWidth: 1,
+            });
+            layout.advance(LAYOUT.textareaHeight + LAYOUT.fieldGap);
+            break;
+
+          case 'select':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            layout.ensureSpace(LAYOUT.lineHeight);
+            const dropdown = form.createDropdown(fieldName);
+            if (field.options.length) dropdown.addOptions(field.options);
+            dropdown.addToPage(layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.lineHeight),
+              width,
+              height: LAYOUT.lineHeight,
+              borderWidth: 1,
+            });
+            layout.advance(LAYOUT.lineHeight + LAYOUT.fieldGap);
+            break;
+
+          case 'checkbox':
+            layout.ensureSpace(LAYOUT.checkboxRowHeight);
+            const cb = form.createCheckBox(fieldName);
+            cb.addToPage(layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.checkboxSize),
+              width: LAYOUT.checkboxSize,
+              height: LAYOUT.checkboxSize,
+              borderWidth: 1,
+            });
+            // Draw label text beside checkbox
+            layout.currentPage.drawText(field.label, {
+              x: LAYOUT.marginLeft + LAYOUT.checkboxSize + 6,
+              y: layout.toPdfY(layout.currentY, LAYOUT.labelHeight),
+              size: LAYOUT.fontSize,
+              font,
+              color: rgb(0.25, 0.25, 0.3),
+            });
+            layout.advance(LAYOUT.checkboxRowHeight + LAYOUT.fieldGap);
+            break;
+
+          case 'checkbox-group':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            for (let i = 0; i < field.options.length; i++) {
+              layout.ensureSpace(LAYOUT.checkboxRowHeight);
+              const optName = `${fieldName}_cb_${i}`;
+              const optCb = form.createCheckBox(optName);
+              optCb.addToPage(layout.currentPage, {
+                x: LAYOUT.marginLeft,
+                y: layout.toPdfY(layout.currentY, LAYOUT.checkboxSize),
+                width: LAYOUT.checkboxSize,
+                height: LAYOUT.checkboxSize,
+                borderWidth: 1,
+              });
+              layout.currentPage.drawText(field.options[i], {
+                x: LAYOUT.marginLeft + LAYOUT.checkboxSize + 6,
+                y: layout.toPdfY(layout.currentY, LAYOUT.labelHeight),
+                size: LAYOUT.fontSize,
+                font,
+                color: rgb(0.25, 0.25, 0.3),
+              });
+              layout.advance(LAYOUT.checkboxRowHeight);
+            }
+            layout.advance(LAYOUT.fieldGap);
+            break;
+
+          case 'radio':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            const radioGroup = form.createRadioGroup(fieldName);
+            for (let i = 0; i < field.options.length; i++) {
+              layout.ensureSpace(LAYOUT.checkboxRowHeight);
+              const optValue = field.options[i];
+              radioGroup.addOptionToPage(optValue, layout.currentPage, {
+                x: LAYOUT.marginLeft,
+                y: layout.toPdfY(layout.currentY, LAYOUT.checkboxSize),
+                width: LAYOUT.checkboxSize,
+                height: LAYOUT.checkboxSize,
+                borderWidth: 1,
+              });
+              layout.currentPage.drawText(optValue, {
+                x: LAYOUT.marginLeft + LAYOUT.checkboxSize + 6,
+                y: layout.toPdfY(layout.currentY, LAYOUT.labelHeight),
+                size: LAYOUT.fontSize,
+                font,
+                color: rgb(0.25, 0.25, 0.3),
+              });
+              layout.advance(LAYOUT.checkboxRowHeight);
+            }
+            layout.advance(LAYOUT.fieldGap);
+            break;
+
+          case 'date':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            layout.ensureSpace(LAYOUT.lineHeight);
+            const dateField = form.createTextField(fieldName);
+            // AcroForms lack native date widgets; text field with format hint label
+            dateField.addToPage(layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.lineHeight),
+              width,
+              height: LAYOUT.lineHeight,
+              borderWidth: 1,
+            });
+            if (field.placeholder) {
+              layout.currentPage.drawText(`(${field.placeholder})`, {
+                x: LAYOUT.marginLeft + width - 70,
+                y: layout.toPdfY(layout.currentY, LAYOUT.labelHeight) - 2,
+                size: 8,
+                font,
+                color: rgb(0.5, 0.5, 0.55),
+              });
+            }
+            layout.advance(LAYOUT.lineHeight + LAYOUT.fieldGap);
+            break;
+
+          case 'attachment':
+            drawPdfLabel(layout, layout.currentPage, font, field.label);
+            layout.ensureSpace(LAYOUT.buttonHeight);
+            const attachBtn = form.createButton(fieldName);
+            const btnLabel = field.placeholder || 'Attach Document';
+            attachBtn.addToPage(btnLabel, layout.currentPage, {
+              x: LAYOUT.marginLeft,
+              y: layout.toPdfY(layout.currentY, LAYOUT.buttonHeight),
+              width: Math.min(width, 180),
+              height: LAYOUT.buttonHeight,
+              borderWidth: 1,
+              backgroundColor: rgb(0.93, 0.95, 1),
+              borderColor: rgb(0.37, 0.55, 0.95),
+              textColor: rgb(0.15, 0.35, 0.75),
+            });
+
+            // PDF JavaScript action: prompt end-user to attach a file (Adobe Acrobat)
+            const attachmentScript = 'app.execMenuItem("AddFileAttachment");';
+            injectAttachmentJavaScript(pdfDoc, attachBtn, attachmentScript);
+
+            layout.advance(LAYOUT.buttonHeight + LAYOUT.fieldGap);
+            break;
+
+          default:
+            break;
+        }
+      }
+
+      // Update appearances so fields render correctly in PDF readers
+      form.updateFieldAppearances(font);
+
+      const pdfBytes = await pdfDoc.save();
+      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const safeName = (formTitleInput.value || 'form').replace(/[^a-z0-9_-]/gi, '_').slice(0, 50);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName}_fillable.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast('PDF exported', `Fillable PDF "${safeName}_fillable.pdf" downloaded successfully.`);
+    } catch (err) {
+      console.error('PDF export error:', err);
+      showToast('Export failed', err.message || 'An error occurred while generating the PDF.', true);
+    } finally {
+      setExportLoading(false);
+    }
+  }
+
+  exportBtn.addEventListener('click', exportToPdf);
+
+  // ─── Init ─────────────────────────────────────────────────────────────────────
+  renderPalette();
+  renderBuilder();
+  renderPreview();
+  </script>
+</body>
+</html>
