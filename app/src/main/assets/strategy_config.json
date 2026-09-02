@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "strategyA": {
+    "orWindowMinutes": 15,
+    "volumeMultiple": 1.5,
+    "targetMultiple": 0.8,
+    "orWidthMinPct": 0.3,
+    "orWidthMaxPct": 1.5,
+    "maxChaseOrHeightFraction": 0.35,
+    "rsiLongMin": 55.0,
+    "rsiLongMax": 80.0,
+    "rsiShortMin": 20.0,
+    "rsiShortMax": 45.0
+  },
+  "strategyB": {
+    "vwapProximityPct": 0.15,
+    "rsiFloor": 40.0,
+    "targetMultiple": 1.0,
+    "consecutiveBarsAboveVwap": 6,
+    "maxChasePct": 0.15,
+    "minRoomR": 0.6
+  },
+  "universe": {
+    "index": "NIFTY 200",
+    "maxSignalsPerStrategy": 5,
+    "minPrice": 100.0,
+    "maxPrice": 20000.0
+  },
+  "costs": {
+    "slippagePctPerSide": 0.05,
+    "roundTripCostPct": 0.10,
+    "brokeragePerOrder": 20.0
+  },
+  "gate": {
+    "minOosAccuracy": 0.75,
+    "minProfitFactor": 1.2,
+    "liveWarningAccuracy": 0.65,
+    "rollingSessions": 60
+  }
+}

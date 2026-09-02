@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NSE Intraday Signals</string>
+    <string name="scanner_notification_title">Market Scanner Active</string>
+    <string name="scanner_notification_text">Scanning NSE equities for intraday signals</string>
+    <string name="disclaimer_title">Important Disclaimer</string>
+    <string name="disclaimer_body">This app is a personal, rule-based technical-analysis tool for your own study. Its outputs are mechanical indicator results and are NOT investment advice or research recommendations. Intraday trading carries substantial risk of loss. Past/back-tested performance does not guarantee future results.\n\nDistributing buy/sell recommendations to the public in India is regulated under SEBI (Research Analysts) Regulations, 2014. This app is for personal use only — do not redistribute signals.\n\nNo auto-trading, no broker integration, no order placement.</string>
+</resources>
