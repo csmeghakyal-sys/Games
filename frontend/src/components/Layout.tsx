@@ -41,7 +41,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
 
-      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform lg:transform-none ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 flex flex-col transform transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between h-16 px-4 border-b border-gray-200">
           <div className="flex items-center gap-2">
             <ScanFace className="w-8 h-8 text-primary-600" />
@@ -52,7 +52,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="p-4 space-y-1">
+        <nav className="p-4 space-y-1 flex-1 overflow-y-auto">
           {navItems.map(item => (
             <NavLink key={item.to} to={item.to} className={linkClass} onClick={() => setSidebarOpen(false)}>
               <item.icon className="w-5 h-5" />
@@ -74,7 +74,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           )}
         </nav>
 
-        <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200">
+        <div className="p-4 border-t border-gray-200 shrink-0">
           <NavLink to="/profile" className={linkClass} onClick={() => setSidebarOpen(false)}>
             <UserCircle className="w-5 h-5" />
             Profile

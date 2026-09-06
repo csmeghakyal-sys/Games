@@ -13,7 +13,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
-  const data = await res.json();
+  const text = await res.text();
+  let data: T & { error?: string };
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(res.ok ? 'Invalid response from server' : `Request failed (${res.status})`);
+  }
 
   if (!res.ok) {
     throw new Error(data.error || 'Request failed');

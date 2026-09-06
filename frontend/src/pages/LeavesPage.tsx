@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { format, parseISO } from 'date-fns';
 import { Plus, X } from 'lucide-react';
 import { api } from '../api';
 import { LeaveBalance, LeaveRequest, LeaveType } from '../types';
+import { formatDate } from '../utils/date';
 
 export default function LeavesPage() {
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
@@ -167,8 +167,8 @@ export default function LeavesPage() {
               {requests.map(r => (
                 <tr key={r.id} className="border-b border-gray-100">
                   <td className="py-3 px-2 font-medium">{r.leave_type_name}</td>
-                  <td className="py-3 px-2">{format(parseISO(r.start_date), 'MMM d, yyyy')}</td>
-                  <td className="py-3 px-2">{format(parseISO(r.end_date), 'MMM d, yyyy')}</td>
+                  <td className="py-3 px-2">{formatDate(r.start_date, 'MMM d, yyyy')}</td>
+                  <td className="py-3 px-2">{formatDate(r.end_date, 'MMM d, yyyy')}</td>
                   <td className="py-3 px-2">{r.days}</td>
                   <td className="py-3 px-2 max-w-[200px] truncate">{r.reason}</td>
                   <td className="py-3 px-2">

@@ -6,8 +6,11 @@ import { authMiddleware, adminOnly } from '../middleware/auth.js';
 const router = Router();
 
 function countBusinessDays(start: string, end: string): number {
-  const startDate = new Date(start);
-  const endDate = new Date(end);
+  const [sy, sm, sd] = start.split('-').map(Number);
+  const [ey, em, ed] = end.split('-').map(Number);
+  const startDate = new Date(sy, sm - 1, sd);
+  const endDate = new Date(ey, em - 1, ed);
+  if (endDate < startDate) return 0;
   let count = 0;
   const current = new Date(startDate);
   while (current <= endDate) {
@@ -77,6 +80,10 @@ router.post('/requests', authMiddleware, (req: Request, res: Response) => {
   const days = countBusinessDays(start_date, end_date);
   if (days <= 0) {
     return res.status(400).json({ error: 'Invalid date range' });
+  }
+
+  if (end_date < start_date) {
+    return res.status(400).json({ error: 'End date must be on or after start date' });
   }
 
   const year = new Date().getFullYear();

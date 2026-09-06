@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { Check, X } from 'lucide-react';
 import { api } from '../api';
 import { LeaveRequest } from '../types';
+import { formatDate } from '../utils/date';
 
 export default function LeaveApprovalsPage() {
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -74,7 +75,7 @@ export default function LeaveApprovalsPage() {
                   <span className="font-medium">{r.leave_type_name}</span> &middot; {r.days} day{r.days > 1 ? 's' : ''}
                 </p>
                 <p className="text-sm text-gray-500 mt-1">
-                  {format(parseISO(r.start_date), 'MMM d')} — {format(parseISO(r.end_date), 'MMM d, yyyy')}
+                  {formatDate(r.start_date, 'MMM d')} — {formatDate(r.end_date, 'MMM d, yyyy')}
                 </p>
                 <p className="text-sm text-gray-600 mt-2 bg-gray-50 p-3 rounded-lg">{r.reason}</p>
                 {r.review_notes && (

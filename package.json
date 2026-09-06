@@ -11,6 +11,7 @@
     "dev:frontend": "cd frontend && npm run dev",
     "build": "cd frontend && npm run build && cd ../backend && npm run build",
     "start": "cd backend && npm run seed && npm start",
-    "seed": "cd backend && npm run seed"
+    "seed": "cd backend && npm run seed",
+    "test": "node scripts/test-api.js"
   }
 }

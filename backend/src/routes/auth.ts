@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { v4 as uuid } from 'uuid';
 import { db } from '../database.js';
-import { signToken, authMiddleware } from '../middleware/auth.js';
+import { signToken, authMiddleware, adminOnly } from '../middleware/auth.js';
 import { User } from '../types.js';
 
 const router = Router();
@@ -55,11 +55,7 @@ router.put('/me/face', authMiddleware, (req: Request, res: Response) => {
   res.json({ message: 'Face registered successfully' });
 });
 
-router.post('/register', authMiddleware, (req: Request, res: Response) => {
-  if (req.user?.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin access required' });
-  }
-
+router.post('/register', authMiddleware, adminOnly, (req: Request, res: Response) => {
   const { email, password, name, role, department, employee_id, phone } = req.body;
   if (!email || !password || !name) {
     return res.status(400).json({ error: 'Email, password, and name are required' });

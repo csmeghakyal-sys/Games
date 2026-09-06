@@ -28,20 +28,25 @@ export default function DashboardPage() {
   const [todayAttendance, setTodayAttendance] = useState<Attendance | null>(null);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [recentAttendance, setRecentAttendance] = useState<Attendance[]>([]);
+  const [teamToday, setTeamToday] = useState<Attendance[]>([]);
 
   useEffect(() => {
     if (user?.role === 'admin') {
       api.attendance.stats().then(setStats).catch(console.error);
+      api.attendance.today().then(data => {
+        if (Array.isArray(data)) setTeamToday(data);
+      }).catch(console.error);
+    } else {
+      api.attendance.today().then(data => {
+        if (data && !Array.isArray(data)) setTodayAttendance(data);
+      }).catch(console.error);
     }
-    api.attendance.today().then(data => {
-      if (data && !Array.isArray(data)) setTodayAttendance(data);
-    }).catch(console.error);
     api.leaves.balances().then(setBalances).catch(console.error);
     api.attendance.history().then(data => setRecentAttendance(data.slice(0, 5))).catch(console.error);
   }, [user]);
 
   const chartData = stats?.weeklyAttendance.map(d => ({
-    date: format(parseISO(d.date), 'EEE'),
+    date: format(parseISO(d.date.includes('T') ? d.date : `${d.date}T12:00:00`), 'EEE'),
     count: d.count,
   })) ?? [];
 
@@ -65,8 +70,23 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="card lg:col-span-1">
-          <h2 className="text-lg font-semibold mb-4">Today's Status</h2>
-          {todayAttendance ? (
+          <h2 className="text-lg font-semibold mb-4">
+            {user?.role === 'admin' ? "Today's Team Attendance" : "Today's Status"}
+          </h2>
+          {user?.role === 'admin' ? (
+            teamToday.length > 0 ? (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {teamToday.map(a => (
+                  <div key={a.id} className="flex items-center justify-between text-sm py-1 border-b border-gray-50">
+                    <span className="font-medium">{a.name}</span>
+                    <span className="text-gray-500">{format(parseISO(a.check_in), 'hh:mm a')}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-gray-500 text-sm">No check-ins yet today</p>
+            )
+          ) : todayAttendance ? (
             <div className="space-y-3">
               <div className="flex justify-between">
                 <span className="text-gray-500">Check In</span>
